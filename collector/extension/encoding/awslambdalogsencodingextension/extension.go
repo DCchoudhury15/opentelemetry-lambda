@@ -158,6 +158,8 @@ func (e *encodingExtension) createLogs(slice []event) (plog.Logs, error) {
 	var errs error
 	for _, el := range slice {
 		e.logger.Debug(fmt.Sprintf("Event: %s", el.Type), zap.Any("event", el))
+		var level, timestamp string
+		var levelSet, timestampSet boolean
 		logRecord := plog.NewLogRecord()
 		logRecord.Attributes().PutStr("type", el.Type)
 		if t, err := time.Parse(time.RFC3339, el.Time); err == nil {
@@ -186,15 +188,8 @@ func (e *encodingExtension) createLogs(slice []event) (plog.Logs, error) {
 			}
 		} else if jsonLog, ok := getJSONLog(el); ok {
 			if isRecord {
-				if timestamp, ok := record["timestamp"].(string); ok {
-					if t, err := time.Parse(time.RFC3339, timestamp); err == nil {
-						logRecord.SetTimestamp(pcommon.NewTimestampFromTime(t))
-					}
-				}
-				if level, ok := record["level"].(string); ok {
-					logRecord.SetSeverityNumber(severityTextToNumber(strings.ToUpper(level)))
-					logRecord.SetSeverityText(logRecord.SeverityNumber().String())
-				}
+				timestamp, timestampSet = record["timestamp"].(string)
+				level, levelSet = record["level"].(string)
 			}
 
 			if err := e.decodeJSONLog(jsonLog, logRecord.Body()); err != nil {
@@ -205,6 +200,17 @@ func (e *encodingExtension) createLogs(slice []event) (plog.Logs, error) {
 			// in plain text https://docs.aws.amazon.com/lambda/latest/dg/telemetry-schema-reference.html#telemetry-api-function
 			logRecord.Body().SetStr(line)
 		}
+
+		if timestampSet {
+			if t, err := time.Parse(time.RFC3339, timestamp); err == nil {
+				logRecord.SetTimestamp(pcommon.NewTimestampFromTime(t))
+			}
+		}
+		if levelSet {
+			logRecord.SetSeverityNumber(severityTextToNumber(strings.ToUpper(level)))
+			logRecord.SetSeverityText(logRecord.SeverityNumber().String())
+		}
+
 		currentRequestID := e.getCurrentRequestID()
 		if currentRequestID != "" {
 			logRecord.Attributes().PutStr(string(semconv.FaaSInvocationIDKey), currentRequestID)
